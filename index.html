@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>李唯愷｜數位名片</title>
+
+    <!-- Tailwind (CDN) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+      :root {
+        --lab-white: #fbfbfd;
+        --beaker-blue: #1f6feb;
+        --ink: #0f172a;
+        --muted: #475569;
+        --card: rgba(255, 255, 255, 0.72);
+        --stroke: rgba(15, 23, 42, 0.10);
+        --shadow: 0 18px 60px rgba(2, 6, 23, 0.10);
+      }
+
+      html,
+      body {
+        height: 100%;
+      }
+
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: radial-gradient(1100px 680px at 18% 8%, rgba(255, 182, 193, 0.35), transparent 55%),
+          radial-gradient(1200px 720px at 72% 6%, rgba(31, 111, 235, 0.18), transparent 58%),
+          radial-gradient(980px 620px at 88% 30%, rgba(34, 197, 94, 0.10), transparent 60%),
+          linear-gradient(180deg, var(--lab-white), #ffffff);
+        transition: background 650ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        overflow-x: hidden;
+      }
+
+      /* Canvas sits behind everything */
+      #moleculeCanvas {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        z-index: 0;
+        pointer-events: none;
+      }
+
+      /* Subtle grain for Notion-like calm */
+      .grain {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        opacity: 0.045;
+        mix-blend-mode: multiply;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.45'/%3E%3C/svg%3E");
+      }
+
+      /* Floating ghost icons behind the card */
+      #ghostIcons {
+        position: fixed;
+        inset: 0;
+        z-index: 2;
+        pointer-events: none;
+        overflow: hidden;
+      }
+      .ghost-icon {
+        position: absolute;
+        opacity: 0.18;
+        filter: blur(0px);
+        transform: translate3d(0, 0, 0);
+        animation: floaty var(--dur, 18s) ease-in-out infinite;
+        will-change: transform;
+      }
+      .ghost-icon svg {
+        display: block;
+        width: var(--size, 56px);
+        height: var(--size, 56px);
+      }
+      .ghost-icon path,
+      .ghost-icon circle,
+      .ghost-icon line,
+      .ghost-icon rect {
+        stroke: rgba(31, 111, 235, 0.55);
+        fill: none;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ghost-icon[data-tone="pink"] path,
+      .ghost-icon[data-tone="pink"] circle,
+      .ghost-icon[data-tone="pink"] line,
+      .ghost-icon[data-tone="pink"] rect {
+        stroke: rgba(255, 133, 162, 0.55);
+      }
+      @keyframes floaty {
+        0% {
+          transform: translate3d(0, 0, 0) rotate(0deg);
+        }
+        50% {
+          transform: translate3d(var(--dx, 10px), var(--dy, -18px), 0) rotate(var(--rot, 6deg));
+        }
+        100% {
+          transform: translate3d(0, 0, 0) rotate(0deg);
+        }
+      }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--stroke);
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+      }
+
+      .ghost-btn {
+        border: 1px solid rgba(31, 111, 235, 0.32);
+        color: rgba(15, 23, 42, 0.86);
+        background: rgba(255, 255, 255, 0.55);
+        transition: transform 140ms ease, background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+      }
+      .ghost-btn:hover {
+        background: rgba(31, 111, 235, 0.08);
+        border-color: rgba(31, 111, 235, 0.55);
+        box-shadow: 0 10px 30px rgba(31, 111, 235, 0.12);
+        transform: translateY(-1px);
+      }
+      .ghost-btn:active {
+        transform: translateY(0px);
+      }
+
+      .avatar {
+        transition: transform 300ms ease-in-out;
+        transform-origin: center;
+      }
+      .avatar:hover {
+        transform: scale(1.1);
+      }
+
+      /* Social orbit border animation (bottom center -> split to top) */
+      @property --arc {
+        syntax: "<angle>";
+        inherits: false;
+        initial-value: 0deg;
+      }
+      .orbit-btn {
+        position: relative;
+        border: 1px solid rgba(31, 111, 235, 0.32);
+        border-radius: 9999px;
+        background: rgba(255, 255, 255, 0.55);
+        transition: transform 140ms ease, box-shadow 140ms ease, background 140ms ease;
+        --arc: 0deg; /* half-arc length from bottom center */
+      }
+      .orbit-btn::before {
+        content: "";
+        position: absolute;
+        inset: -1px;
+        border-radius: 9999px;
+        background:
+          conic-gradient(
+            from 90deg,
+            transparent 0deg calc(180deg - var(--arc)),
+            rgba(255, 133, 162, 0.95) calc(180deg - var(--arc)) calc(180deg + var(--arc)),
+            transparent calc(180deg + var(--arc)) 360deg
+          );
+        /* show as ring only */
+        -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+        mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+        opacity: 0.92;
+        pointer-events: none;
+        transition: --arc 320ms ease-in-out;
+      }
+      .orbit-btn:hover {
+        --arc: 180deg;
+        box-shadow: 0 16px 46px rgba(2, 6, 23, 0.14);
+        transform: translateY(-3px);
+      }
+      .orbit-btn:active {
+        transform: translateY(0px);
+      }
+
+      .mini-card {
+        transition: transform 220ms ease, box-shadow 220ms ease;
+      }
+      .mini-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 18px 50px rgba(2, 6, 23, 0.14);
+      }
+
+      .tag-pill {
+        transition: transform 200ms ease, box-shadow 200ms ease;
+      }
+      .tag-pill:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 14px 34px rgba(2, 6, 23, 0.10);
+      }
+
+      .ring-blue {
+        box-shadow: 0 0 0 1px rgba(31, 111, 235, 0.22), 0 14px 50px rgba(31, 111, 235, 0.12);
+      }
+
+      /* Typing caret */
+      .caret::after {
+        content: "";
+        display: inline-block;
+        width: 0.6ch;
+        height: 1.05em;
+        margin-left: 0.15ch;
+        vertical-align: -0.15em;
+        border-right: 2px solid rgba(31, 111, 235, 0.75);
+        animation: blink 1.05s step-end infinite;
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0;
+        }
+      }
+
+      /* Accessibility: reduce motion */
+      @media (prefers-reduced-motion: reduce) {
+        body {
+          transition: none;
+        }
+        .ghost-icon {
+          animation: none;
+        }
+        .ghost-btn {
+          transition: none;
+        }
+        .orbit-btn,
+        .mini-card,
+        .avatar,
+        .tag-pill {
+          transition: none;
+        }
+        .caret::after {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+
+  <body class="min-h-screen selection:bg-blue-100 selection:text-slate-900">
+    <canvas id="moleculeCanvas" aria-hidden="true"></canvas>
+    <div class="grain" aria-hidden="true"></div>
+    <div id="ghostIcons" aria-hidden="true"></div>
+
+    <main class="relative z-10 min-h-screen">
+      <div class="mx-auto flex min-h-screen max-w-5xl items-center justify-center px-4 py-10 sm:px-6">
+        <section class="card w-full rounded-3xl p-6 sm:p-8 lg:p-10">
+          <header class="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+            <div class="space-y-2">
+              <div class="flex items-center gap-2">
+                <span
+                  class="inline-flex h-7 w-7 items-center justify-center rounded-lg ring-blue bg-white/70"
+                  aria-hidden="true"
+                  title="Chemistry"
+                >
+                  <!-- Chemistry Flask Icon (inline SVG) -->
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path
+                      d="M10 2h4M12 2v6l6.6 9.6A4.6 4.6 0 0 1 14.8 22H9.2a4.6 4.6 0 0 1-3.8-4.4L12 8V2Z"
+                      stroke="rgba(31,111,235,0.95)"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M9.4 14.2h5.2"
+                      stroke="rgba(31,111,235,0.55)"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                </span>
+                <h1 class="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">李唯愷</h1>
+              </div>
+              <p class="max-w-2xl text-[15px] leading-relaxed text-slate-600 sm:text-[16px]">
+                我是熱愛 化學、醫學、機器人 與 教育 的清大生
+              </p>
+            </div>
+
+            <div class="text-xs text-slate-500 sm:text-right">
+              <div class="font-medium text-slate-700">Digital Card</div>
+            </div>
+          </header>
+
+          <div class="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
+            <div class="lg:col-span-5 flex flex-col items-center justify-center lg:items-start">
+              <!-- Left stack (avatar + social buttons) as one unit; nudged right on large screens -->
+              <div class="flex flex-col items-center lg:items-start lg:ml-12 xl:ml-16">
+                <div class="flex items-center justify-center lg:justify-start">
+                  <div class="relative">
+                  <div class="absolute -inset-3 rounded-full bg-blue-500/10 blur-2xl" aria-hidden="true"></div>
+                  <img
+                    class="avatar ring-blue relative h-36 w-36 rounded-full object-cover sm:h-40 sm:w-40"
+                    src="file:///C:/Users/kaizz/.cursor/projects/C-Users-kaizz-AppData-Local-Temp-f3bc61cc-b807-4ee2-92e7-aa783fb72a00/assets/c__Users_kaizz_AppData_Roaming_Cursor_User_workspaceStorage_1774533392205_images_image-ec1e22ae-3026-4689-867a-d7a0eca508fe.png"
+                    alt="李唯愷的大頭照"
+                    loading="lazy"
+                  />
+                  </div>
+                </div>
+
+                <div class="mt-5 grid grid-cols-3 gap-2">
+                <a
+                  class="orbit-btn inline-flex h-12 w-12 items-center justify-center"
+                  href="https://www.instagram.com/kaizzer.1ee/"
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Instagram"
+                  title="Instagram"
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+                    <rect x="6.5" y="6.5" width="11" height="11" rx="3.2" stroke="rgba(31,111,235,0.9)" stroke-width="1.6" />
+                    <path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" stroke="rgba(31,111,235,0.9)" stroke-width="1.6" />
+                    <path d="M16.1 8.3h.01" stroke="rgba(31,111,235,0.9)" stroke-width="2.2" stroke-linecap="round" />
+                  </svg>
+                </a>
+                <a
+                  class="orbit-btn inline-flex h-12 w-12 items-center justify-center"
+                  href="https://www.facebook.com/profile.php?id=100076471929205"
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Facebook"
+                  title="Facebook"
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+                    <path
+                      d="M14 8.6V7.2c0-.8.6-1.2 1.3-1.2H17V3.4h-2.1c-2.4 0-3.9 1.5-3.9 4v1.2H8.9V11h2.2v9.6H14V11h2.7l.5-2.4H14Z"
+                      stroke="rgba(31,111,235,0.9)"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </a>
+                <a
+                  class="orbit-btn inline-flex h-12 w-12 items-center justify-center"
+                  href="https://line.me/ti/p/mIDKh5KsGZ"
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="LINE"
+                  title="LINE"
+                >
+                  <!-- LINE (outline) -->
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+                    <path
+                      d="M20 11.2c0-3.4-3.4-6.1-8-6.1s-8 2.7-8 6.1c0 3.1 2.9 5.6 6.7 6 .4 0 .9.3 1 .7l.2 1.3c.1.4.4.5.7.3l2.3-1.6c.3-.2.7-.3 1.1-.4 2.7-.8 4-2.9 4-6.3Z"
+                      stroke="rgba(31,111,235,0.9)"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <text x="12" y="18.2" text-anchor="middle" font-size="5.6" font-weight="700" fill="rgba(31,111,235,0.92)">LINE</text>
+                  </svg>
+                </a>
+                </div>
+              </div>
+
+              <div class="mt-4 flex flex-wrap justify-center gap-2 lg:justify-start">
+                <span class="tag-pill rounded-full border border-slate-900/10 bg-white/60 px-3 py-1 text-xs text-slate-600">Chemistry</span>
+                <span class="tag-pill rounded-full border border-slate-900/10 bg-white/60 px-3 py-1 text-xs text-slate-600">Medicine</span>
+                <span class="tag-pill rounded-full border border-slate-900/10 bg-white/60 px-3 py-1 text-xs text-slate-600">Robotics</span>
+                <span class="tag-pill rounded-full border border-slate-900/10 bg-white/60 px-3 py-1 text-xs text-slate-600">Education</span>
+              </div>
+            </div>
+
+            <div class="lg:col-span-7">
+              <h2 class="text-base font-semibold tracking-tight text-slate-900 sm:text-lg">自我介紹</h2>
+              <p class="mt-2 text-sm leading-relaxed text-slate-700 sm:text-[15px]">
+                <span id="typing" class="caret"></span>
+              </p>
+
+              <div class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div class="mini-card rounded-2xl border border-slate-900/10 bg-white/55 p-4">
+                  <p class="text-xs font-semibold text-slate-500">研究興趣</p>
+                  <p class="mt-1 text-sm text-slate-800">材料化學（MOF）、機器人、醫學跨域應用</p>
+                </div>
+                <div class="mini-card rounded-2xl border border-slate-900/10 bg-white/55 p-4">
+                  <p class="text-xs font-semibold text-slate-500">性格</p>
+                  <p class="mt-1 text-sm text-slate-800">好奇心強、冷靜沉穩、實作能力、喜歡研究室的氛圍、喜歡學習新事物</p>
+                </div>
+              </div>
+
+              <p class="mt-6 text-xs leading-relaxed text-slate-500">
+                Tips：點擊背景可隨機變換粉嫩色系並有轉場效果喔~
+              </p>
+            </div>
+          </div>
+
+          <footer class="mt-10 flex flex-col gap-3 border-t border-slate-900/10 pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <div class="text-xs text-slate-500">
+              <span class="font-medium text-slate-700">Lab White</span> × <span class="font-medium text-slate-700">Beaker Blue</span> · SPA 單檔提交版
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button
+                id="copyTitle"
+                type="button"
+                class="ghost-btn inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-medium"
+                aria-label="複製姓名與簡介"
+              >
+                複製名片資訊
+              </button>
+              <a
+                class="ghost-btn inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-medium"
+                href="mailto:kaizzer.1ee@gmail.com?subject=%E4%BD%A0%E5%A5%BD%EF%BC%8C%E6%88%91%E7%9C%8B%E5%88%B0%E4%BA%86%E4%BD%A0%E7%9A%84%E6%95%B8%E4%BD%8D%E5%90%8D%E7%89%87"
+                id="mailtoLink"
+                aria-label="Email"
+              >
+                Email
+              </a>
+            </div>
+          </footer>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      // ---------- Pastel background switch ----------
+      const pastelPalettes = [
+        { a: "rgba(255, 133, 162, 0.38)", b: "rgba(186, 230, 253, 0.26)", c: "rgba(253, 230, 138, 0.20)" }, // vivid pink / sky / amber
+        { a: "rgba(196, 181, 253, 0.22)", b: "rgba(167, 243, 208, 0.20)", c: "rgba(254, 202, 202, 0.18)" }, // violet / mint / rose
+        { a: "rgba(147, 197, 253, 0.22)", b: "rgba(253, 164, 175, 0.18)", c: "rgba(110, 231, 183, 0.18)" }, // blue / pink / green
+        { a: "rgba(251, 207, 232, 0.24)", b: "rgba(199, 210, 254, 0.20)", c: "rgba(187, 247, 208, 0.16)" }, // soft pink / indigo / mint
+        { a: "rgba(254, 249, 195, 0.22)", b: "rgba(186, 230, 253, 0.22)", c: "rgba(216, 180, 254, 0.18)" }, // lemon / sky / purple
+      ];
+
+      function applyBackground(p) {
+        document.body.style.background =
+          `radial-gradient(1200px 700px at 20% 10%, ${p.a}, transparent 55%),` +
+          `radial-gradient(900px 540px at 85% 20%, ${p.b}, transparent 55%),` +
+          `radial-gradient(900px 540px at 50% 95%, ${p.c}, transparent 55%),` +
+          `linear-gradient(180deg, rgba(251,251,253,1), rgba(255,255,255,1))`;
+      }
+
+      function randomInt(max) {
+        return Math.floor(Math.random() * max);
+      }
+
+      let lastPaletteIdx = -1;
+      window.addEventListener("click", (e) => {
+        // Avoid changing background when user clicks buttons/links inside the card
+        const interactive = e.target.closest("a,button,input,textarea,select,label");
+        if (interactive) return;
+        // Only trigger when clicking the "background" (outside the card)
+        const insideCard = e.target.closest(".card");
+        if (insideCard) return;
+
+        let idx = randomInt(pastelPalettes.length);
+        if (idx === lastPaletteIdx) idx = (idx + 1) % pastelPalettes.length;
+        lastPaletteIdx = idx;
+        applyBackground(pastelPalettes[idx]);
+      });
+
+      // ---------- Typing effect ----------
+      const typingEl = document.getElementById("typing");
+      const introText =
+        "我相信科學不只是解題，更是把複雜的世界化繁為簡：從 化學材料（如 MOF）、機器人 到 醫學 跨域，我喜歡用嚴謹的思考、清楚的敘事，做出可輕易被理解、可被驗證、也能被感受的成果，透過教育推廣給大家。";
+
+      function typeText(el, text, { speedMs = 22, startDelayMs = 420 } = {}) {
+        if (!el) return;
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          el.textContent = text;
+          return;
+        }
+        let i = 0;
+        el.textContent = "";
+        setTimeout(() => {
+          const t = setInterval(() => {
+            i += 1;
+            el.textContent = text.slice(0, i);
+            if (i >= text.length) clearInterval(t);
+          }, speedMs);
+        }, startDelayMs);
+      }
+
+      typeText(typingEl, introText);
+
+      // ---------- Canvas molecule float animation ----------
+      const canvas = document.getElementById("moleculeCanvas");
+      const ctx = canvas.getContext("2d", { alpha: true });
+
+      function resizeCanvas() {
+        const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        canvas.width = Math.floor(window.innerWidth * dpr);
+        canvas.height = Math.floor(window.innerHeight * dpr);
+        canvas.style.width = window.innerWidth + "px";
+        canvas.style.height = window.innerHeight + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      const molecules = [];
+      function rand(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function initMolecules() {
+        molecules.length = 0;
+        const count = Math.max(18, Math.min(44, Math.floor((window.innerWidth * window.innerHeight) / 42000)));
+        for (let i = 0; i < count; i++) {
+          const baseR = rand(2.2, 4.2);
+          molecules.push({
+            x: rand(0, window.innerWidth),
+            y: rand(0, window.innerHeight),
+            vx: rand(-0.25, 0.25),
+            vy: rand(-0.20, 0.20),
+            r: baseR,
+            phase: rand(0, Math.PI * 2),
+            hue: Math.random() < 0.7 ? 210 : 330, // mostly beaker-blue vibe, some soft pink
+            alpha: rand(0.08, 0.18),
+            links: Math.random() < 0.55 ? Math.floor(rand(1, 3)) : 0,
+          });
+        }
+      }
+
+      function draw(timeMs) {
+        const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+        // move + draw nodes
+        for (const m of molecules) {
+          if (!reduceMotion) {
+            const wobble = Math.sin(timeMs / 1400 + m.phase) * 0.12;
+            m.x += m.vx + wobble;
+            m.y += m.vy - wobble * 0.5;
+          }
+
+          // wrap around edges
+          if (m.x < -20) m.x = window.innerWidth + 20;
+          if (m.x > window.innerWidth + 20) m.x = -20;
+          if (m.y < -20) m.y = window.innerHeight + 20;
+          if (m.y > window.innerHeight + 20) m.y = -20;
+
+          ctx.beginPath();
+          ctx.fillStyle = `hsla(${m.hue}, 85%, 55%, ${m.alpha})`;
+          ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // draw soft links
+        for (let i = 0; i < molecules.length; i++) {
+          const a = molecules[i];
+          if (a.links <= 0) continue;
+          for (let j = i + 1; j < molecules.length; j++) {
+            const b = molecules[j];
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 140) {
+              const alpha = (1 - dist / 140) * 0.08;
+              ctx.strokeStyle = `rgba(31,111,235,${alpha})`;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+              ctx.stroke();
+            }
+          }
+        }
+
+        requestAnimationFrame(draw);
+      }
+
+      window.addEventListener("resize", () => {
+        resizeCanvas();
+        initMolecules();
+      });
+
+      resizeCanvas();
+      initMolecules();
+      requestAnimationFrame(draw);
+
+      // ---------- Small UX helpers ----------
+      const copyBtn = document.getElementById("copyTitle");
+      const mailtoLink = document.getElementById("mailtoLink");
+
+      const cardText = `李唯愷\n我是熱愛 化學、醫學、機器人 與 教育 的清大生`;
+
+      if (mailtoLink) {
+        const email = "kaizzer.1ee@gmail.com";
+        mailtoLink.href = `mailto:${email}?subject=${encodeURIComponent("你好，我看到了你的數位名片")}`;
+      }
+
+      if (copyBtn) {
+        copyBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(cardText);
+            copyBtn.textContent = "已複製！";
+            setTimeout(() => (copyBtn.textContent = "複製名片資訊"), 1200);
+          } catch {
+            // Fallback for older browsers
+            const ta = document.createElement("textarea");
+            ta.value = cardText;
+            ta.style.position = "fixed";
+            ta.style.left = "-9999px";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            copyBtn.textContent = "已複製！";
+            setTimeout(() => (copyBtn.textContent = "複製名片資訊"), 1200);
+          }
+        });
+      }
+
+      // ---------- Ghost icon field (lab + robotics) ----------
+      const ghostLayer = document.getElementById("ghostIcons");
+      const ghostSvgs = {
+        beaker: `
+          <svg viewBox="0 0 24 24" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+            <path d="M10 2h4" />
+            <path d="M12 2v6l6.7 10a4.7 4.7 0 0 1-3.9 4H9.2a4.7 4.7 0 0 1-3.9-4l6.7-10V2Z" />
+            <path d="M9.2 14.3h5.6" />
+          </svg>`,
+        testTube: `
+          <svg viewBox="0 0 24 24" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+            <path d="M9 2h6" />
+            <path d="M10 2v12.8a4 4 0 1 0 4 0V2" />
+            <path d="M10 8h4" />
+          </svg>`,
+        gear: `
+          <svg viewBox="0 0 24 24" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z" />
+            <path d="M19.4 12a7.7 7.7 0 0 0-.1-1l2-1.5-2-3.5-2.4.8a8 8 0 0 0-1.7-1l-.4-2.5H9.2l-.4 2.5a8 8 0 0 0-1.7 1l-2.4-.8-2 3.5 2 1.5a7.7 7.7 0 0 0 0 2l-2 1.5 2 3.5 2.4-.8a8 8 0 0 0 1.7 1l.4 2.5h5.6l.4-2.5a8 8 0 0 0 1.7-1l2.4.8 2-3.5-2-1.5c.1-.3.1-.7.1-1Z" />
+          </svg>`,
+        wrench: `
+          <svg viewBox="0 0 24 24" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+            <path d="M21 7.5a5 5 0 0 1-6.8 4.7L8 18.4a2 2 0 0 1-2.8 0l-.6-.6a2 2 0 0 1 0-2.8l6.2-6.2A5 5 0 0 1 16.5 3l-2.2 2.2 2.3 2.3L19 5.3 21 7.5Z" />
+          </svg>`,
+      };
+
+      function clamp(n, a, b) {
+        return Math.max(a, Math.min(b, n));
+      }
+
+      function buildGhostIcons() {
+        if (!ghostLayer) return;
+        ghostLayer.innerHTML = "";
+        const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const base = Math.floor(clamp((w * h) / 65000, 18, 34));
+        const keys = Object.keys(ghostSvgs);
+
+        for (let i = 0; i < base; i++) {
+          const key = keys[Math.floor(Math.random() * keys.length)];
+          const el = document.createElement("div");
+          el.className = "ghost-icon";
+          el.dataset.tone = Math.random() < 0.33 ? "pink" : "blue";
+
+          const size = Math.round(36 + Math.random() * 86);
+          const x = Math.random() * 100;
+          const y = Math.random() * 100;
+          const dur = Math.round(14 + Math.random() * 22);
+          const dx = Math.round(-18 + Math.random() * 36);
+          const dy = Math.round(-30 + Math.random() * 34);
+          const rot = Math.round(-10 + Math.random() * 20);
+          const blur = (Math.random() < 0.55 ? (0.6 + Math.random() * 1.6) : 0).toFixed(2);
+          const opacity = (0.08 + Math.random() * 0.14).toFixed(2);
+
+          el.style.left = x + "%";
+          el.style.top = y + "%";
+          el.style.setProperty("--size", size + "px");
+          el.style.setProperty("--dur", (reduceMotion ? 0 : dur) + "s");
+          el.style.setProperty("--dx", dx + "px");
+          el.style.setProperty("--dy", dy + "px");
+          el.style.setProperty("--rot", rot + "deg");
+          el.style.opacity = opacity;
+          el.style.filter = `blur(${blur}px)`;
+          el.innerHTML = ghostSvgs[key];
+
+          ghostLayer.appendChild(el);
+        }
+      }
+
+      buildGhostIcons();
+      window.addEventListener("resize", () => {
+        // throttle-ish: rebuild after resize settles
+        clearTimeout(window.__ghostRebuild);
+        window.__ghostRebuild = setTimeout(buildGhostIcons, 160);
+      });
+    </script>
+  </body>
+</html>
+
